@@ -52,3 +52,8 @@ npm test          # flies every mission headless, in parallel (about 10 s); add 
 
 `test/fly.mjs` checks the physics and guidance against published figures. `test/keyboard.mjs` checks that a slow,
 imprecise pilot using only on/off keys can still land; one variant uses nothing but what the screen shows. `src/physics` has no browser dependencies.
+
+## License
+
+[MIT](LICENSE). The built page includes [three.js](https://threejs.org), also MIT; both notices are embedded in it.
+The radio voices were generated with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M).
