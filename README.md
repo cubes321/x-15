@@ -2,9 +2,15 @@
 
 Fly the X-15 from the B-52's pylon to a dead-stick landing on Rogers Dry Lake.
 
+![The X-15 climbing under rocket power at Mach 1.7, 50,000 ft over Nevada](docs/climb.jpg)
+
 **[Play it in your browser](https://cubes321.github.io/x-15/)** (desktop, with a keyboard or gamepad)
 
 Or download `dist/x15.html` and open it. It is one self-contained file: no server, no network, no installs.
+
+| Re-entry from the cockpit | Touching down on Rogers Dry Lake |
+|---|---|
+| ![Cockpit view at 175,000 ft, with the curved horizon and black sky](docs/reentry.jpg) | ![The X-15 four feet above the lakebed, skids and nose gear down](docs/landing.jpg) |
 
 ## Flying it
 
