@@ -1,0 +1,15 @@
+{
+  "name": "x15-sim",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "X-15 flight simulator: B-52 drop to lakebed landing",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/all.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0"
+  }
+}

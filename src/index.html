@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>X-15 Flight Simulator</title>
+<style>
+:root{--ink:#e9e6da;--dim:#a5a69d;--amber:#f2b705;--red:#ff5a1f;--panel:rgba(18,20,20,.90);--line:rgba(233,230,218,.2)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0c0e10;color:var(--ink);font:16px/1.45 "Bahnschrift","DIN Alternate","Roboto Condensed","Arial Narrow",Arial,sans-serif;overflow:hidden}
+#view,#hud{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{pointer-events:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+button:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.sheet{position:fixed;inset:0 auto 0 0;width:min(620px,100%);background:var(--panel);padding:clamp(20px,4.5vh,48px) clamp(20px,3vw,44px);overflow:auto;display:flex;flex-direction:column;gap:20px}
+.sheet[hidden]{display:none}
+h1{font-size:clamp(56px,11vh,104px);line-height:.82;margin:0;font-weight:700;letter-spacing:-.02em}
+h2{font-size:32px;line-height:1.1;margin:0;font-weight:700}
+p{margin:0;max-width:58ch}
+.sub{color:var(--dim)}
+.sheet>*{flex-shrink:0}
+#chart{width:100%;height:auto;aspect-ratio:540/170;display:block}
+.missions{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.missions button{display:grid;grid-template-columns:1fr auto;gap:2px 16px;padding:11px 12px;border-bottom:1px solid var(--line)}
+.missions button b{font-size:19px;font-weight:700}
+.missions button span{color:var(--dim);font-size:14.5px}
+.missions button[aria-pressed=true]{background:var(--amber);color:#141414}
+.missions button[aria-pressed=true] span{color:#3b3000}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.go{background:var(--ink);color:#141414;font-weight:700;font-size:19px;padding:12px 24px}
+.go:hover{background:#fff}
+.alt{border:1px solid var(--line);padding:12px 18px}
+.alt:hover{border-color:var(--ink)}
+dl.keys{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:5px 14px;margin:0;font-size:14.5px}
+dl.keys dt{font-weight:700;color:var(--amber);white-space:nowrap}
+dl.keys dd{margin:0;color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:16px}
+td,th{padding:7px 8px 7px 0;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+td:first-child,th:first-child{text-align:left}
+th{color:var(--dim);font-weight:500;font-size:14px}
+td:last-child{color:var(--dim)}
+#load{position:fixed;inset:0;display:grid;place-content:center;gap:14px;background:#0c0e10;text-align:center}
+#bar{width:260px;height:4px;background:#2a2d2d}#bar i{display:block;height:100%;width:0;background:var(--amber)}
+@media(max-width:560px){dl.keys{grid-template-columns:auto 1fr}}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas><canvas id="hud"></canvas>
+<main id="menu" class="sheet" hidden>
+  <div><h1>X-15</h1></div>
+  <p>Drop from the B-52, light the engine, leave the atmosphere, and land on Rogers Dry Lake with no engine and no second try.</p>
+  <svg id="chart" viewBox="0 0 540 170" role="img" aria-label="Altitude profile of each mission"></svg>
+  <div class="missions" id="missions"></div>
+  <div class="row"><button class="go" id="fly">Fly</button><button class="alt" id="watch">Watch the autopilot fly it</button></div>
+  <dl class="keys" id="keys"></dl>
+</main>
+<section id="debrief" class="sheet" hidden aria-live="polite">
+  <div><h2 id="dTitle"></h2><p class="sub" id="dSub"></p></div>
+  <table><thead><tr><th></th><th>You</th><th>X-15 program</th></tr></thead><tbody id="dRows"></tbody></table>
+  <p id="dNote"></p>
+  <div class="row"><button class="go" id="again">Fly it again</button><button class="alt" id="back">Choose a mission</button></div>
+</section>
+<section id="help" class="sheet" hidden><h2>Controls</h2><dl class="keys" id="keys2"></dl><p class="sub">With a gamepad: left stick flies, right stick yaws, triggers set the brakes.</p><div class="row"><button class="go" id="resume">Back to the flight</button><button class="alt" id="quit">End this flight</button></div></section>
+<div id="load"><div id="loadText">Laying out the High Range</div><div id="bar"><i></i></div></div>
+<script>/*BUNDLE*/</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "x15", "runtimeExecutable": "npx", "runtimeArgs": ["esbuild", "--servedir=dist", "--serve=5178"], "port": 5178 }
+  ]
+}
