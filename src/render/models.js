@@ -178,14 +178,36 @@ export function buildPlume() {
 }
 const puffTex = () => canvasTex(64, 64, g => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.4, 'rgba(255,255,255,.45)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
 
-export function buildRCS() {                                // [axis, sign, position, direction]
-  const t = puffTex(), g = new THREE.Group(), jets = [];
-  const add = (axis, sign, pos, dir) => { const m = new THREE.Mesh(new THREE.ConeGeometry(.5, 2.6, 14, 1, true).translate(0, -1.3, 0), new THREE.MeshBasicMaterial({ map: null, color: 0xdfe8f5, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); m.position.copy(pos); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.normalize()); g.add(m); jets.push({ axis, sign, m }); };
+// Hydrogen-peroxide thrusters: thin steam that is bright at the nozzle, spreads fast and fades to nothing
+const JET_VERT = `#include <common>
+  #include <logdepthbuf_pars_vertex>
+  uniform float uSpread; varying float vD; varying vec3 vN, vV;
+  void main() { float d = uv.y; vD = d; float r = 0.035 + uSpread * pow(d, 0.8); vec3 p = vec3(position.x * r, -d * 3.4, position.z * r);
+    vec4 mv = modelViewMatrix * vec4(p, 1.0); vN = normalize(normalMatrix * vec3(position.x, 0.0, position.z)); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv;
+    #include <logdepthbuf_vertex>
+  }`, JET_FRAG = `#include <logdepthbuf_pars_fragment>
+  uniform float uA; varying float vD; varying vec3 vN, vV;
+  void main() {
+    #include <logdepthbuf_fragment>
+    float soft = pow(abs(dot(normalize(vN), normalize(vV))), 2.5);          // no visible edge: thickest through the middle
+    float a = soft * exp(-vD * 5.0) * (1.0 - vD) * uA;
+    gl_FragColor = vec4(vec3(0.86, 0.92, 1.0) * a, a);
+    #include <colorspace_fragment>
+  }`;
+export function buildRCS() {
+  const g = new THREE.Group(), jets = [], geo = grid(20, 16, (u, v) => new THREE.Vector3(Math.cos(u * 6.28319), -v, Math.sin(u * 6.28319)));
+  const add = (axis, sign, pos, dir) => {
+    const jet = new THREE.Group(), mats = [[.62, .55], [.2, .8]].map(([spread, gain]) => {      // wide haze around a narrow core
+      const mat = new THREE.ShaderMaterial({ vertexShader: JET_VERT, fragmentShader: JET_FRAG, uniforms: { uA: { value: 0 }, uSpread: { value: spread } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+      mat.userData.gain = gain; const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = 20; jet.add(m); return mat;
+    });
+    jet.position.copy(pos); jet.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.normalize()); g.add(jet); jets.push({ axis, sign, jet, mats });
+  };
   const v = (x, y, z) => new THREE.Vector3(x, y, z);
   add(1, 1, P(4.6, .5, -1.1), v(.15, -1, 0)); add(1, 1, P(4.6, -.5, -1.1), v(-.15, -1, 0)); add(1, -1, P(4.6, .5, 1.1), v(.15, 1, 0)); add(1, -1, P(4.6, -.5, 1.1), v(-.15, 1, 0));
   add(2, 1, P(5.2, -1.3, 0), v(-1, 0, 0)); add(2, -1, P(5.2, 1.3, 0), v(1, 0, 0));
   add(0, 1, P(33, -10.6, -.1), v(0, -1, 0)); add(0, 1, P(33, 10.6, .1), v(0, 1, 0)); add(0, -1, P(33, 10.6, -.1), v(0, -1, 0)); add(0, -1, P(33, -10.6, .1), v(0, 1, 0));
-  g.userData.update = f => { for (const j of jets) { const a = clamp(f[j.axis] * j.sign, 0, 1); j.m.material.opacity = a * .34; j.m.scale.setScalar(.5 + a * .7); j.m.visible = a > .02; } };
+  g.userData.update = f => { for (const j of jets) { const a = clamp(f[j.axis] * j.sign, 0, 1); j.jet.visible = a > .02; if (!j.jet.visible) continue; j.jet.scale.setScalar(.55 + a * .45); for (const m of j.mats) m.uniforms.uA.value = m.userData.gain * Math.sqrt(a) * (.85 + .15 * Math.random()); } };
   return g;
 }
 
