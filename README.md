@@ -19,7 +19,7 @@ show where to put the nose; the plotting board shows your track (red) against th
 | Pattern | Left turn, 45° of bank, 300 knots |
 | Landing | `V` drops the ventral fin, flare near 1,000 ft, then `F` flaps, `G` gear, touch at about 190 knots |
 
-`Esc` lists every control. `O` hands over to the autopilot, or takes the airplane back, at any time. Start with
+`N` turns the radio voices on and off. `Esc` lists every control. `O` hands over to the autopilot, or takes the airplane back, at any time. Start with
 **Approach and landing** if you want to survive the full missions.
 
 ## Where the numbers come from
@@ -35,6 +35,12 @@ show where to put the nose; the plotting board shows your track (red) against th
 | Terrain | **Approximate**: real places, hand-placed ranges and lakes, procedural detail |
 
 No wind, no engine failures, and the earth does not rotate. Gamepad support is written but has not been tried on real hardware.
+
+## Radio voices
+
+The calls are recorded with Kokoro into `assets/voice` and embedded in the page, so playing needs no speech
+software. The wording lives in `src/radio-lines.js`. After changing a line, run `npm run voices -- <id>` (needs
+ffmpeg and a Python with `kokoro`; set `TTS_PY` to it), then `npm run build`.
 
 ## Developing
 

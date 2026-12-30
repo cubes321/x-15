@@ -10,13 +10,14 @@ import { atmosphere } from './physics/atmosphere.js';
 import { World, SUN } from './render/world.js';
 import { buildX15, buildB52, buildPlume, buildRCS, buildCockpit, Particles, B52_PYLON, EYE } from './render/models.js';
 import { Hud } from './ui/hud.js';
-import { Sound } from './audio.js';
+import { Sound, radioChain } from './audio.js';
 import { keyStick } from './keystick.js';
 import { promptKeys } from './prompts.js';
+import { call, peakCall, standbyCall, overTopCall } from './radio-lines.js';
 
 const $ = id => document.getElementById(id), store = (k, v) => v === undefined ? localStorage.getItem('x15.' + k) : localStorage.setItem('x15.' + k, v);
 const KEYS = [['↓ ↑ or S W', 'Pull up, push down'], ['← → or A D', 'Roll'], ['Q E', 'Rudder / yaw'], ['Space', 'Drop, then light the engine'], ['I', 'Engine on / off'], ['= −', 'Throttle, 50 to 100%'], ['B', 'Speed brakes'], ['[ ]', 'Brakes, 10% steps'],
-  ['X', 'Hold angle of attack'], ['V', 'Jettison ventral fin'], ['F', 'Flaps'], ['G', 'Landing gear'], ['C', 'Change camera'], ['Mouse', 'Look around, zoom'], ['T', 'Speed up time'], ['P', 'Pause'], ['O', 'Autopilot on / off'], ['Y', 'Reverse pitch keys'], ['M', 'Sound'], ['N', 'Spoken radio'], ['J', 'Flight-path marks'], ['H', 'Hide instruments'], ['Esc', 'Controls, end flight']];
+  ['X', 'Hold angle of attack'], ['V', 'Jettison ventral fin'], ['F', 'Flaps'], ['G', 'Landing gear'], ['C', 'Change camera'], ['Mouse', 'Look around, zoom'], ['T', 'Speed up time'], ['P', 'Pause'], ['O', 'Autopilot on / off'], ['Y', 'Reverse pitch keys'], ['M', 'Sound'], ['N', 'Radio voices on / off'], ['J', 'Flight-path marks'], ['H', 'Hide instruments'], ['Esc', 'Controls, end flight']];
 
 // ---- Scene -----------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
@@ -37,7 +38,7 @@ if (!MISSIONS[mid]) mid = 'altitude';
 
 function begin(id, autopilot) {
   mid = id; store('mission', id); m = MISSIONS[id]; v = new Vehicle(terrain); g = new Guidance(m); startMission(v, m); v.derive();
-  auto = !!autopilot; warp = 1; paused = false; acc = gAcc = 0; trace = []; track = []; caption = null; said.clear(); endT = null; stick = { p: 0, r: 0, y: 0 }; look = { yaw: 0, pitch: 0, zoom: 1 }; camDir = null; trail.clear(); dust.clear(); ship.visible = true;
+  auto = !!autopilot; warp = 1; paused = false; acc = gAcc = 0; trace = []; track = []; caption = null; queue = []; sound.hush(); said.clear(); endT = null; stick = { p: 0, r: 0, y: 0 }; look = { yaw: 0, pitch: 0, zoom: 1 }; camDir = null; trail.clear(); dust.clear(); ship.visible = true;
   b = m.approach ? null : { N: v.N, E: v.E, h: v.h, chi: v.psi, bank: 0, t: 0 }; if (b) mate(); b52.visible = !!b;
 }
 function mate() {                                            // hold the X-15 on the pylon
@@ -48,22 +49,30 @@ function startFlight(autopilot) { sound.start(); begin(mid, autopilot); mode = '
 function toMenu() { begin(m && plans[mid] ? mid : 'altitude'); mode = 'menu'; $('debrief').hidden = $('help').hidden = true; $('menu').hidden = false; pick(mid); }
 
 // ---- Radio -----------------------------------------------------------------
-function say(who, text, key) { if (key) { if (said.has(key)) return; said.add(key); } caption = { who, text, left: 2.2 + text.length * .055 }; sound.radio(text); }
+let queue = [];
+// One call at a time: routine calls wait their turn and go stale, urgent ones cut in
+function radioCall(c, key) { if (key) { if (said.has(key)) return; said.add(key); } if (c.urgent) { queue = []; caption = null; sound.hush(); } queue.push({ ...c, age: 0 }); }
+function note(who, text) { sound.hush(); caption = { who, text, left: 2.4 }; }              // on-screen only
+function runRadio(dt) {
+  if (caption && (caption.left -= dt) <= 0) caption = null;
+  for (const c of queue) c.age += dt; queue = queue.filter(c => c.age < 7);
+  if (!caption && queue.length) { const c = queue.shift(), d = sound.speak(c.clips); caption = { who: c.who, text: c.text, left: d ? d + .6 : 2.2 + c.text.length * .055 }; }
+}
 function radio() {
-  const p = g.phase, t = v.t, h = v.h / FT, ft = x => Math.round(x / 1000) + ',000';
-  if (p === 'captive') { if (b.t > 2.5) say('B-52', 'Lake is clear, chase is in position. Drop on your call.', 'cap'); return; }
-  if (p === 'drop' && t > 5 && !v.ctl.engine) say('NASA 1', 'No light yet. Get the engine started.', 'nolight');
+  const p = g.phase, t = v.t, on = (id, key = id) => radioCall(call(id), key);
+  if (p === 'captive') { if (b.t > 2.5) on('cap'); return; }
+  if (p === 'drop' && t > 5 && !v.ctl.engine) on('nolight');
   if (p === 'boost') {
-    if (v.burn > 3) say('NASA 1', 'Good light. Bring the nose up.', 'light');
-    if (v.burn > 34) say('NASA 1', m.level ? 'On profile. Get ready to push over.' : 'On track, on profile.', 'b2'); if (v.burn > 62) say('NASA 1', `${ft(h)} feet. Stand by for shutdown.`, 'b3');
+    if (v.burn > 3) on('light');
+    if (v.burn > 34) on(m.level ? 'pushover' : 'track', 'b2'); if (v.burn > 62) radioCall(standbyCall(v.h / FT), 'b3');
   }
-  if (p === 'coast') { if (v.vs > 0) say('NASA 1', `We have shutdown. Expect a peak near ${ft(v.h / FT + (v.vs * v.vs / 2 / 9.5) / FT)} feet.`, 'sd'); else say('NASA 1', `Over the top. Set ${Math.round(m.entryAlpha / DEG)} degrees angle of attack for re-entry.`, 'top'); }
-  if (p === 'entry' && v.nz > 1.2) say('NASA 1', 'You have g building. Hold about five.', 'ent');
-  if (p === 'glide') { if (!m.level || v.M < 5.5) say('NASA 1', g.excess > 9000 ? 'You are high on energy. Speed brakes.' : 'Looking good. Head for the lake.', 'gl'); if (g.range < 60000) say('NASA 1', 'You should have the lakebed in sight.', 'lk'); }
-  if (p === 'pattern') { say('NASA 1', m.approach ? 'High key. Start your left turn.' : 'Coming up on high key. Runway one eight, wind calm.', 'hk'); if (g.arc < 3.3 && Math.abs(g.excess) < 700) say('CHASE', 'Low key, looks good.', 'lkey'); }
-  if (p === 'final') say('CHASE', v.ventral ? 'On final. Do not forget the ventral.' : 'On final.', 'fin');
-  if (p === 'flare') { if (v.agl < 90 && !v.ctl.gear) say('CHASE', 'Gear! Gear!', 'gear'); else if (v.gearPos === 1 && v.agl < 25) say('CHASE', 'Gear is down. Ease it on.', 'gd'); }
-  if (v.onGround && v.noseDown && !v.failure) say('NASA 1', 'Very nice. Welcome home.', 'home');
+  if (p === 'coast') { if (v.vs > 0) radioCall(peakCall((v.h + v.vs * v.vs / 2 / 9.5) / FT), 'sd'); else radioCall(overTopCall(m), 'top'); }
+  if (p === 'entry' && v.nz > 1.2 && !m.level) on('ent');
+  if (p === 'glide') { if (!m.level || v.M < 5.5) on(g.excess > 9000 ? 'brakes' : 'good', 'gl'); if (g.range < 60000) on('lake'); }
+  if (p === 'pattern') { on(m.approach ? 'hkturn' : 'hk', 'hk'); if (g.arc < 3.3 && Math.abs(g.excess) < 700) on('lowkey'); }
+  if (p === 'final') on(v.ventral ? 'finv' : 'fin', 'fin');
+  if (p === 'flare') { if (v.agl < 50 && !v.ctl.gear) on('gear'); else if (v.gearPos === 1 && v.agl < 25) on('geardown'); }
+  if (v.onGround && v.noseDown && !v.failure) on('home');
 }
 
 // ---- What to do next --------------------------------------------------------
@@ -102,21 +111,21 @@ function action(code) {
     case 'Equal': case 'NumpadAdd': k.throttle = Math.min(1, k.throttle + .1); break; case 'Minus': case 'NumpadSubtract': k.throttle = Math.max(.5, k.throttle - .1); break;
     case 'KeyB': k.brake = k.brake > .05 ? 0 : 1; break; case 'BracketRight': k.brake = clamp(k.brake + .1, 0, 1); break; case 'BracketLeft': k.brake = clamp(k.brake - .1, 0, 1); break;
     case 'KeyX': k.alphaHold = !k.alphaHold; v.alphaRef = k.alphaHold && ['coast', 'entry'].includes(g.phase) ? m.entryAlpha : v.alpha; v.thetaRef = v.theta; break;
-    case 'KeyV': if (!v.captive) { if (v.agl > 6000) say('NASA 1', 'Keep the ventral on until final.', null); else k.ventral = false; } break;
+    case 'KeyV': if (!v.captive) { if (v.agl > 6000) radioCall(call('keepv')); else k.ventral = false; } break;
     case 'KeyF': k.flaps = !k.flaps; break;
-    case 'KeyG': if (!v.captive) { if (v.kias > 340 || v.M > .8) say('NASA 1', 'Too fast for the gear.', null); else k.gear = true; } break;
+    case 'KeyG': if (!v.captive) { if (v.kias > 340 || v.M > .8) radioCall(call('toofast')); else k.gear = true; } break;
     case 'KeyC': { const o = ['chase', 'cockpit', 'remote']; view = o[(o.indexOf(view) + 1) % 3]; look = { yaw: 0, pitch: 0, zoom: 1 }; camDir = null; break; }
     case 'KeyT': warp = v.captive ? 1 : warp >= 4 ? 1 : warp * 2; break; case 'KeyP': paused = !paused; break; case 'KeyM': sound.mute(); break; case 'KeyJ': aids = !aids; break; case 'KeyH': hud.show = !hud.show; break;
-    case 'KeyN': sound.voice = !sound.voice; store('voice', sound.voice ? '1' : '0'); if (!sound.voice) window.speechSynthesis?.cancel(); say('RADIO', sound.voice ? 'Spoken radio on.' : 'Spoken radio off.'); break;
-    case 'KeyY': invert = !invert; store('invert', invert ? '1' : '0'); say('CONTROLS', invert ? 'Up arrow now pulls the nose up.' : 'Down arrow now pulls the nose up.'); break;
-    case 'KeyO': auto = !auto; if (!auto) { k.pitch = k.roll = k.yaw = 0; v.thetaRef = v.theta; v.phiRef = v.phi; } say('AUTOPILOT', auto ? 'Autopilot has it.' : 'You have the airplane.'); break;
+    case 'KeyN': sound.voice = !sound.voice; store('voice', sound.voice ? '1' : '0'); note('RADIO', sound.voice ? 'Spoken radio on.' : 'Spoken radio off.'); break;
+    case 'KeyY': invert = !invert; store('invert', invert ? '1' : '0'); note('CONTROLS', invert ? 'Up arrow now pulls the nose up.' : 'Down arrow now pulls the nose up.'); break;
+    case 'KeyO': auto = !auto; if (!auto) { k.pitch = k.roll = k.yaw = 0; v.thetaRef = v.theta; v.phiRef = v.phi; } note('AUTOPILOT', auto ? 'Autopilot has it.' : 'You have the airplane.'); break;
     case 'Escape': if ($('help').hidden) { $('help').hidden = false; $('resume').focus(); } else $('help').hidden = true; break;
   }
 }
-function drop() { v.captive = false; v.w = [.10, -.02, 0]; v.t = 0; sound.event('drop'); say('B-52', 'Three, two, one, drop.', 'drop'); }
+function drop() { v.captive = false; v.w = [.10, -.02, 0]; v.t = 0; sound.event('drop'); radioCall(call('drop')); }
 addEventListener('keydown', e => { if (mode !== 'fly' || e.metaKey || e.altKey || e.ctrlKey) return; if (!$('help').hidden && e.code !== 'Escape') return; if (/^(Arrow|Space|Tab)/.test(e.code)) e.preventDefault(); if (!e.repeat || /Bracket|Equal|Minus/.test(e.code)) { if (!e.repeat) down.add(e.code); action(e.code); } });
 addEventListener('keyup', e => down.delete(e.code)); addEventListener('blur', () => down.clear());
-document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'fly' && !location.hash.includes('nopause')) paused = true; });
+document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'fly' && !location.hash.includes('nopause')) { paused = true; sound.suspend(); } });
 $('view').addEventListener('pointerdown', e => { dragging = true; $('view').setPointerCapture(e.pointerId); }); addEventListener('pointerup', () => { dragging = false; });
 $('view').addEventListener('pointermove', e => { if (!dragging) return; look.yaw += e.movementX * .005; look.pitch = clamp(look.pitch + e.movementY * .004, -1.3, 1.3); }); $('view').addEventListener('dblclick', () => { look = { yaw: 0, pitch: 0, zoom: 1 }; });
 $('view').addEventListener('wheel', e => { look.zoom = clamp(look.zoom * Math.exp(e.deltaY * .001), .35, 6); }, { passive: true });
@@ -148,7 +157,7 @@ function simulate(dt) {
   effects(dt);
   for (const e of v.events.splice(0)) {
     sound.event(e.type);
-    if (e.type === 'failure') { flash = 1; warp = 1; endT = clock + 3.2; say(v.onGround ? 'CHASE' : 'NASA 1', v.onGround ? 'Fire trucks are rolling.' : 'We have lost telemetry.'); if (!v.onGround) { ship.visible = false; for (let i = 0; i < 60; i++) trail.add({ N: v.N, E: v.E, h: v.h, vN: v.vN * .8 + (Math.random() - .5) * 90, vE: v.vE * .8 + (Math.random() - .5) * 90, vh: v.vs * .8 + (Math.random() - .5) * 90, s0: 3, s1: 40, a: .8, life: 4 + Math.random() * 3, c: i % 3 ? [.25, .23, .22] : [1, .55, .2] }); } }
+    if (e.type === 'failure') { flash = 1; warp = 1; endT = clock + 3.2; radioCall(call(v.onGround ? 'trucks' : 'lost')); if (!v.onGround) { ship.visible = false; for (let i = 0; i < 60; i++) trail.add({ N: v.N, E: v.E, h: v.h, vN: v.vN * .8 + (Math.random() - .5) * 90, vE: v.vE * .8 + (Math.random() - .5) * 90, vh: v.vs * .8 + (Math.random() - .5) * 90, s0: 3, s1: 40, a: .8, life: 4 + Math.random() * 3, c: i % 3 ? [.25, .23, .22] : [1, .55, .2] }); } }
     if (e.type === 'stopped') endT = clock + 2.5;
   }
   if (warp > 1 && ((g.phase === 'entry' && v.qbar > 500) || ['pattern', 'final', 'flare', 'rollout', 'boost'].includes(g.phase))) warp = 1;
@@ -216,7 +225,7 @@ function render(dt) {
   trail.update(paused ? 0 : dt * warp, world, renderer.domElement.height); dust.update(paused ? 0 : dt * warp, world, renderer.domElement.height);
   renderer.render(scene, camera);
   hud.show ||= mode !== 'fly'; if (mode === 'fly' && $('debrief').hidden && $('help').hidden) {
-    const pr = prompt(), nom = plans[mid]; if (caption && !paused) { caption.left -= dt; if (caption.left < 0) caption = null; }
+    const pr = prompt(), nom = plans[mid];
     hud.draw(v, { ...pr, g, auto, warp, paused, aids, caption, nominal: nom.path, trace, track, board: nom.board, cue: g.phase === 'captive' || g.phase === 'rollout' ? null : g.cue, showEnergy: ['glide'].includes(g.phase) || (g.phase === 'entry' && v.nz > 2), kiasBug: ['pattern', 'final'].includes(g.phase) ? 300 : g.phase === 'flare' ? 190 : null, altBug: ['boost', 'coast'].includes(g.phase) ? m.target : null }, project);
   } else { hud.resize(); hud.g.setTransform(1, 0, 0, 1, 0, 0); hud.g.clearRect(0, 0, hud.c.width, hud.c.height); }
 }
@@ -224,8 +233,8 @@ let last = 0;
 function tick(dt) {
   clock += dt; const halted = paused || !$('help').hidden;
   if (mode === 'menu') { if (b) { b.N += LAUNCH.V * Math.cos(b.chi) * dt; b.E += LAUNCH.V * Math.sin(b.chi) * dt; mate(); } }
-  else if (mode === 'fly' && !halted && $('debrief').hidden) { if (!auto) fly(dt); if (!v.failure || v.onGround) simulate(dt * warp); else effects(dt); radio(); if (endT !== null && clock > endT) debrief(); }
-  sound.update(v, { cockpit: view === 'cockpit', quiet: halted || mode !== 'fly' || !$('debrief').hidden, b52: b ? clamp(1 - Math.hypot(b.N - v.N, b.E - v.E, b.h - v.h) / 400, 0, 1) : 0 }, dt);
+  else if (mode === 'fly' && !halted && $('debrief').hidden) { if (!auto) fly(dt); if (!v.failure || v.onGround) simulate(dt * warp); else effects(dt); if (!v.failure) radio(); runRadio(dt); if (endT !== null && clock > endT) debrief(); }
+  sound.update(v, { cockpit: view === 'cockpit', halted: halted && mode === 'fly', quiet: mode !== 'fly' || !$('debrief').hidden, b52: b ? clamp(1 - Math.hypot(b.N - v.N, b.E - v.E, b.h - v.h) / 400, 0, 1) : 0 }, dt);
 }
 function frame(t) { requestAnimationFrame(frame); const dt = Math.min(.05, (t - last) / 1000 || 0); last = t; tick(dt); render(dt); }
 
@@ -271,6 +280,6 @@ async function boot() {
   await rest(); world = new World(scene, renderer, r.value); buildUi(); resize(); addEventListener('resize', resize); begin(mid); pick(mid); $('load').remove(); $('menu').hidden = false; requestAnimationFrame(frame);
 }
 // Test hook: drive the sim deterministically from the console
-window.x15 = { get v() { return v; }, get g() { return g; }, start: (id, a) => { mid = id; startFlight(a); }, drop, action, run(s) { for (let i = 0; i < s * 60; i++) { tick(1 / 60); } render(1 / 60); return this.status(); }, view(x, l) { view = x; look = { yaw: 0, pitch: 0, zoom: 1, ...l }; camDir = null; render(.001); }, stick(p, r) { stick.p = p; stick.r = r; }, keys: down, set exposure(x) { renderer.toneMappingExposure = x; }, renderer, scene, camera,
+window.x15 = { sound, radioChain, get caption() { return caption; }, get v() { return v; }, get g() { return g; }, start: (id, a) => { mid = id; startFlight(a); }, drop, action, run(s) { for (let i = 0; i < s * 60; i++) { tick(1 / 60); } render(1 / 60); return this.status(); }, view(x, l) { view = x; look = { yaw: 0, pitch: 0, zoom: 1, ...l }; camDir = null; render(.001); }, stick(p, r) { stick.p = p; stick.r = r; }, keys: down, set exposure(x) { renderer.toneMappingExposure = x; }, renderer, scene, camera,
   status: () => ({ phase: g.phase, t: +v.t.toFixed(1), h: Math.round(v.h / FT), agl: Math.round(v.agl / FT), M: +v.M.toFixed(2), kias: Math.round(v.kias), nz: +v.nz.toFixed(2), range: +(g.range / 1852).toFixed(1), fail: v.failure, stopped: v.stopped }) };
 boot().catch(e => { $('loadText').textContent = 'Could not start: ' + e.message; console.error(e); });

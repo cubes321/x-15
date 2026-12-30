@@ -6,7 +6,8 @@
   "description": "X-15 flight simulator: B-52 drop to lakebed landing",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/all.mjs"
+    "test": "node test/all.mjs",
+    "voices": "node tools/voices.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
