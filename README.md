@@ -2,7 +2,9 @@
 
 Fly the X-15 from the B-52's pylon to a dead-stick landing on Rogers Dry Lake.
 
-Open `dist/x15.html` in a desktop browser. It is one self-contained file: no server, no network, no installs.
+**[Play it in your browser](https://cubes321.github.io/x-15/)** (desktop, with a keyboard or gamepad)
+
+Or download `dist/x15.html` and open it. It is one self-contained file: no server, no network, no installs.
 
 ## Flying it
 
@@ -52,6 +54,8 @@ npm test          # flies every mission headless, in parallel (about 10 s); add 
 
 `test/fly.mjs` checks the physics and guidance against published figures. `test/keyboard.mjs` checks that a slow,
 imprecise pilot using only on/off keys can still land; one variant uses nothing but what the screen shows. `src/physics` has no browser dependencies.
+
+Every push to `master` runs the tests, builds the page and publishes it to GitHub Pages.
 
 ## License
 
